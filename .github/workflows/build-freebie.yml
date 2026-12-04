@@ -1,0 +1,58 @@
+name: Build Ardour Freebie with Translation
+
+on:
+  workflow_dispatch:
+    inputs:
+      ardour_ref:
+        description: Ardour tag or branch to build
+        required: false
+        default: '9.10'
+  push:
+    branches:
+      - main
+    paths:
+      - 'scripts/**'
+      - 'patches/**'
+      - '.github/workflows/build-freebie.yml'
+
+permissions:
+  contents: read
+
+jobs:
+  macos-arm64-freebie:
+    runs-on: macos-15
+    env:
+      ARDOUR_REF: ${{ inputs.ardour_ref || '9.10' }}
+    steps:
+      - name: Checkout build CI repository
+        uses: actions/checkout@v4
+
+      - name: Checkout Ardour source (${{ env.ARDOUR_REF }})
+        uses: actions/checkout@v4
+        with:
+          repository: brucekomike/ardour
+          ref: ${{ env.ARDOUR_REF }}
+          path: ardour
+          fetch-depth: 0
+
+      - name: Checkout translation overlay (ardour_zh_hans)
+        uses: actions/checkout@v4
+        with:
+          repository: brucekomike/ardour_zh_hans
+          path: translation-overlay
+          token: ${{ secrets.ARDOUR_TRANSLATION_READ_TOKEN }}
+
+      - name: Install macOS arm64 build dependencies
+        run: ./scripts/setup-macos-arm64-brew.sh
+
+      - name: Build freebie DMG with translation overlay
+        env:
+          ARDOUR_TRANSLATION_DIR: ${{ github.workspace }}/translation-overlay
+        run: ./scripts/build-macos-freebie-dmg.sh
+
+      - name: Upload freebie DMG artifact
+        uses: actions/upload-artifact@v4
+        with:
+          name: ardour-${{ env.ARDOUR_REF }}-macos-arm64-freebie-dmg
+          path: ardour/tools/osx_packaging/Ardour-*-demo*.dmg
+          if-no-files-found: error
