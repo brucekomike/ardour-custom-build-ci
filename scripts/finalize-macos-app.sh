@@ -85,7 +85,16 @@ if [[ ${#dependency_failures[@]} -gt 0 ]]; then
 fi
 
 sign_failures=()
+macos_dir="$contents/MacOS"
+main_exec=""
+if [[ -f "$contents/Info.plist" ]]; then
+	main_exec="$(/usr/libexec/PlistBuddy -c 'Print :CFBundleExecutable' "$contents/Info.plist" 2>/dev/null || true)"
+fi
+
 while IFS= read -r -d '' code_file; do
+	case "$code_file" in
+		"$macos_dir"/*) continue ;;
+	esac
 	if ! /usr/bin/file -b "$code_file" | /usr/bin/grep -q 'Mach-O'; then
 		continue
 	fi
@@ -104,6 +113,28 @@ while IFS= read -r -d '' code_file; do
 		sign_failures+=("$code_file")
 	fi
 done < <(/usr/bin/find "$contents" -type f -print0)
+
+# Sign all files in Contents/MacOS (including helper scripts) before the
+# CFBundleExecutable, because codesign validates sibling subcomponents when
+# signing the main executable or outer bundle.
+if [[ -d "$macos_dir" ]]; then
+	while IFS= read -r -d '' code_file; do
+		if [[ -n "$main_exec" && "$code_file" == "$macos_dir/$main_exec" ]]; then
+			continue
+		fi
+		chmod u+w "$code_file"
+		if ! /usr/bin/codesign --force --sign - --timestamp=none "$code_file"; then
+			sign_failures+=("$code_file")
+		fi
+	done < <(/usr/bin/find "$macos_dir" -type f -print0)
+
+	if [[ -n "$main_exec" && -f "$macos_dir/$main_exec" ]]; then
+		chmod u+w "$macos_dir/$main_exec"
+		if ! /usr/bin/codesign --force --sign - --timestamp=none "$macos_dir/$main_exec"; then
+			sign_failures+=("$macos_dir/$main_exec")
+		fi
+	fi
+fi
 
 if [[ ${#sign_failures[@]} -gt 0 ]]; then
 	printf 'Ad-hoc signing failed for bundled Mach-O files:\n' >&2
