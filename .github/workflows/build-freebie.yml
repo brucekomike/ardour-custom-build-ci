@@ -6,7 +6,7 @@ on:
       ardour_ref:
         description: Ardour tag or branch to build
         required: false
-        default: '9.10'
+        default: 'master'
   push:
     branches:
       - main
@@ -22,7 +22,7 @@ jobs:
   macos-arm64-freebie:
     runs-on: macos-15
     env:
-      ARDOUR_REF: ${{ inputs.ardour_ref || '9.10' }}
+      ARDOUR_REF: ${{ inputs.ardour_ref || 'master' }}
     steps:
       - name: Checkout build CI repository
         uses: actions/checkout@v4
@@ -55,4 +55,42 @@ jobs:
         with:
           name: ardour-${{ env.ARDOUR_REF }}-macos-arm64-freebie-dmg
           path: ardour/tools/osx_packaging/Ardour-*-demo*.dmg
+          if-no-files-found: error
+
+  ubuntu-x86_64-freebie:
+    runs-on: ubuntu-24.04
+    env:
+      ARDOUR_REF: ${{ inputs.ardour_ref || 'master' }}
+    steps:
+      - name: Checkout build CI repository
+        uses: actions/checkout@v4
+
+      - name: Checkout Ardour source (${{ env.ARDOUR_REF }})
+        uses: actions/checkout@v4
+        with:
+          repository: brucekomike/ardour
+          ref: ${{ env.ARDOUR_REF }}
+          path: ardour
+          fetch-depth: 0
+
+      - name: Checkout translation overlay (ardour_zh_hans)
+        uses: actions/checkout@v4
+        with:
+          repository: brucekomike/ardour_zh_hans
+          path: translation-overlay
+          token: ${{ secrets.ARDOUR_TRANSLATION_READ_TOKEN }}
+
+      - name: Install Ubuntu x86_64 build dependencies
+        run: ./scripts/setup-ubuntu.sh
+
+      - name: Build freebie tarball with translation overlay
+        env:
+          ARDOUR_TRANSLATION_DIR: ${{ github.workspace }}/translation-overlay
+        run: ./scripts/build-ubuntu-freebie.sh
+
+      - name: Upload freebie tarball artifact
+        uses: actions/upload-artifact@v4
+        with:
+          name: ardour-${{ env.ARDOUR_REF }}-ubuntu-x86_64-freebie
+          path: dist/ardour-*-ubuntu-*-freebie.tar.gz
           if-no-files-found: error
